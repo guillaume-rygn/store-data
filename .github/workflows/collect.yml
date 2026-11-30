@@ -1,0 +1,130 @@
+# Collects public App Store data and publishes it as release assets (tag data-YYYY-MM-DD).
+# Each job starts from an empty database and uploads .csv.gz exports; nothing is committed.
+name: collect
+
+on:
+  schedule:
+    - cron: "17 5 * * *"  # daily: top charts of every storefront
+    - cron: "7 9 * * 1"   # Monday: product pages + reviews for the major markets
+    - cron: "37 0 * * 0"  # Sunday: full catalog + Lookup sweep of the major markets
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "charts | enrich | sweep"
+        default: charts
+      countries:
+        description: "sweep only: storefront spec (all | major | minor | us,fr)"
+        default: major
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+concurrency:
+  group: collect-${{ github.event.schedule || inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  charts:
+    if: github.event.schedule == '17 5 * * *' || inputs.job == 'charts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      COUNTRIES: all
+      SHARD: ${{ matrix.shard }}/12
+      EXPORT_TAG: s${{ matrix.shard }}of12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node src/collect.ts
+        continue-on-error: true # partial shards are still worth uploading
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/export.ts charts "$day")
+          ./.github/upload.sh "$day" $files
+
+  enrich:
+    if: github.event.schedule == '7 9 * * 1' || inputs.job == 'enrich'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    env:
+      COUNTRIES: major
+      SHARD: ${{ matrix.shard }}/5
+      EXPORT_TAG: major${{ matrix.shard }}of5
+      GENRES: "0,6000,6002,6003,6005,6007,6008,6012,6013,6014,6015,6016,6017,6018,6023,6024"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node src/collect.ts # which apps chart today decides which pages to fetch
+        continue-on-error: true
+      - run: node src/pages.ts
+        continue-on-error: true
+        env: { MAX_MINUTES: 170 }
+      - run: node src/reviews.ts
+        continue-on-error: true
+        env: { MAX_MINUTES: 60 }
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/export.ts enrich "$day")
+          ./.github/upload.sh "$day" $files
+
+  catalog:
+    if: github.event.schedule == '37 0 * * 0' || inputs.job == 'sweep'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      countries: ${{ steps.list.outputs.countries }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node src/catalog.ts
+      - id: list
+        env: { SPEC: "${{ inputs.countries || 'major' }}" }
+        run: echo "countries=$(node -e 'import("./src/storefronts.ts").then(m=>console.log(JSON.stringify(m.resolveCountries(process.env.SPEC))))')" >> "$GITHUB_OUTPUT"
+      - name: Upload catalog
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/export.ts catalog)
+          ./.github/upload.sh "$day" $files
+      - run: gzip -k data/store.sqlite
+      - uses: actions/upload-artifact@v4
+        with: { name: catalog-db, path: data/store.sqlite.gz, retention-days: 2 }
+
+  sweep:
+    needs: catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        country: ${{ fromJson(needs.catalog.outputs.countries) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: catalog-db, path: data }
+      - run: gunzip data/store.sqlite.gz
+      - run: node src/sweep.ts
+        env: { SWEEP_COUNTRIES: "${{ matrix.country }}", MAX_MINUTES: 320 }
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/export.ts sweep "${{ matrix.country }}")
+          ./.github/upload.sh "$day" $files

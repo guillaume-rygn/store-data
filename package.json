@@ -1,0 +1,15 @@
+{
+  "name": "store-data",
+  "private": true,
+  "type": "module",
+  "description": "Daily snapshots of public app store data, published as CSV release assets.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "collect": "node src/collect.ts",
+    "catalog": "node src/catalog.ts",
+    "sweep": "node src/sweep.ts",
+    "pages": "node src/pages.ts",
+    "reviews": "node src/reviews.ts",
+    "export": "node src/export.ts"
+  }
+}
