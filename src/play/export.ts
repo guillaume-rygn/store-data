@@ -1,6 +1,6 @@
 // Dump collected Google Play data to compact .csv.gz files (the unit stored as release assets).
 //
-//   node src/play/export.ts charts [DAY]     -> play-charts-CC-DAY.csv.gz + play-chartstats-CC-DAY.csv.gz (CC: us+fr…)
+//   node src/play/export.ts charts [DAY]     -> play-charts-, play-chartstats-, play-apps-CC-DAY.csv.gz (CC: us+fr…)
 //   node src/play/export.ts sweep CC [DAY]   -> play-stats-CC-DAY.csv.gz (latest finished pass by default)
 //   node src/play/export.ts catalog          -> play-catalog-TODAY.csv.gz + play-apps-TODAY.csv.gz
 //
@@ -55,6 +55,11 @@ if (kind === "charts") {
        EXISTS (SELECT 1 FROM play_chart_snapshots c WHERE c.day = s.day AND c.country = s.country AND c.package = s.package)
        -- details rows are stored once, in DETAILS_COUNTRY, even for apps charting elsewhere
        OR (s.source = 'details' AND EXISTS (SELECT 1 FROM play_chart_snapshots c WHERE c.day = s.day AND c.package = s.package)))`, day);
+  // Metadata (icon, release date, genre…) of the apps detailed today, so daily consumers don't
+  // wait for the weekly catalog export.
+  await dump(`play-apps-${ccs}-${day}.csv.gz`, APP_COLUMNS,
+    `SELECT ${APP_COLUMNS.join(", ")} FROM play_apps
+     WHERE package IN (SELECT package FROM play_stats WHERE day = ? AND source = 'details') ORDER BY package`, day);
 } else if (kind === "sweep") {
   const cc = (args[0] ?? "us").toLowerCase();
   const day = args[1] ?? (db.prepare(
