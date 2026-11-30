@@ -32,7 +32,7 @@ jobs:
   charts:
     if: github.event.schedule == '17 5 * * *' || inputs.job == 'charts'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180  # first full run: 1h27 for the slowest shard
     strategy:
       fail-fast: false
       matrix:
