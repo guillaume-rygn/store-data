@@ -7,10 +7,12 @@ on:
     - cron: "17 5 * * *"  # daily: top charts of every storefront
     - cron: "7 9 * * 1"   # Monday: product pages + reviews for the major markets
     - cron: "37 0 * * 0"  # Sunday: full catalog + Lookup sweep of the major markets
+    - cron: "47 6 * * *"  # daily: Google Play top charts + details of charting apps
+    - cron: "27 1 * * 6"  # Saturday: Google Play catalog slice (1/8 of the sitemaps) + details
   workflow_dispatch:
     inputs:
       job:
-        description: "charts | enrich | sweep"
+        description: "charts | enrich | sweep | play | play-catalog"
         default: charts
       countries:
         description: "sweep only: storefront spec (all | major | minor | us,fr)"
@@ -127,4 +129,72 @@ jobs:
         run: |
           day=$(date -u +%F)
           files=$(node src/export.ts sweep "${{ matrix.country }}")
+          ./.github/upload.sh "$day" $files
+
+  play:
+    if: github.event.schedule == '47 6 * * *' || inputs.job == 'play'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Major markets: every category. Minor markets: the two overall charts only.
+          - { shard: 1, countries: major, of: 5 }
+          - { shard: 2, countries: major, of: 5 }
+          - { shard: 3, countries: major, of: 5 }
+          - { shard: 4, countries: major, of: 5 }
+          - { shard: 5, countries: major, of: 5 }
+          - { shard: 1, countries: minor, of: 2, categories: "APPLICATION,GAME", max_details: 4000 }
+          - { shard: 2, countries: minor, of: 2, categories: "APPLICATION,GAME", max_details: 4000 }
+    env:
+      COUNTRIES: ${{ matrix.countries }}
+      SHARD: ${{ matrix.shard }}/${{ matrix.of }}
+      CATEGORIES: ${{ matrix.categories }}
+      MAX_DETAILS: ${{ matrix.max_details }}
+      EXPORT_TAG: ${{ matrix.countries }}${{ matrix.shard }}of${{ matrix.of }}
+      CONCURRENCY: 6
+      MAX_MINUTES: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: |
+          # Empty matrix values arrive as empty strings: unset them so the defaults apply.
+          [ -n "$CATEGORIES" ] || unset CATEGORIES
+          [ -n "$MAX_DETAILS" ] || unset MAX_DETAILS
+          node src/play/collect.ts
+        continue-on-error: true
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/play/export.ts charts "$day")
+          ./.github/upload.sh "$day" $files
+
+  play-catalog:
+    if: github.event.schedule == '27 1 * * 6' || inputs.job == 'play-catalog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Catalog slice
+        # 64 slices of the ~88k sitemap files: 8 per week, so the whole catalog every 8 weeks.
+        run: |
+          week=$(( $(date -u +%s) / 604800 % 8 ))
+          slice=$(( week * 8 + ${{ matrix.part }} ))
+          echo "EXPORT_TAG=w${week}p${{ matrix.part }}" >> "$GITHUB_ENV"
+          SITEMAP_SLICE="$slice/64" node src/play/catalog.ts
+      - run: node src/play/sweep.ts
+        continue-on-error: true # a partial pass is still exported below
+        env: { SWEEP_COUNTRIES: us, CONCURRENCY: 8, MAX_MINUTES: 270 }
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files="$(node src/play/export.ts catalog) $(node src/play/export.ts sweep us "$day" || true)"
           ./.github/upload.sh "$day" $files
