@@ -2,13 +2,14 @@
 # Each job starts from an empty database and uploads .csv.gz exports; nothing is committed.
 name: collect
 
+# Started on time by an external scheduler (Cloudflare cron trigger -> workflow_dispatch): GitHub's own
+# schedule ran hours late or not at all. UTC:
+#   cron: "17 5 * * *"  # daily: top charts of every storefront
+#   cron: "7 9 * * 1"   # Monday: product pages + reviews for the major markets
+#   cron: "37 0 * * 0"  # Sunday: full catalog + Lookup sweep of the major markets
+#   cron: "47 6 * * *"  # daily: Google Play top charts + details of charting apps
+#   cron: "27 1 * * 6"  # Saturday: Google Play catalog slice (1/8 of the sitemaps) + details
 on:
-  schedule:
-    - cron: "17 5 * * *"  # daily: top charts of every storefront
-    - cron: "7 9 * * 1"   # Monday: product pages + reviews for the major markets
-    - cron: "37 0 * * 0"  # Sunday: full catalog + Lookup sweep of the major markets
-    - cron: "47 6 * * *"  # daily: Google Play top charts + details of charting apps
-    - cron: "27 1 * * 6"  # Saturday: Google Play catalog slice (1/8 of the sitemaps) + details
   workflow_dispatch:
     inputs:
       job:
