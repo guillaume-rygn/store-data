@@ -13,10 +13,10 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "charts | enrich | sweep | play | play-catalog"
+        description: "charts | enrich | keywords | sweep | play | play-catalog"
         default: charts
       countries:
-        description: "sweep only: storefront spec (all | major | minor | us,fr)"
+        description: "sweep and keywords: storefront spec (all | major | minor | us,fr)"
         default: major
 
 permissions:
@@ -83,6 +83,45 @@ jobs:
         run: |
           day=$(date -u +%F)
           files=$(node src/export.ts enrich "$day")
+          ./.github/upload.sh "$day" $files
+
+  kw-list:
+    if: inputs.job == 'keywords'
+    runs-on: ubuntu-latest
+    outputs:
+      countries: ${{ steps.list.outputs.countries }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - id: list
+        env: { SPEC: "${{ inputs.countries || 'major' }}" }
+        run: echo "countries=$(node -e 'import("./src/storefronts.ts").then(m=>console.log(JSON.stringify(m.resolveCountries(process.env.SPEC))))')" >> "$GITHUB_OUTPUT"
+
+  # Autocomplete and organic search ranks, one job per storefront (each runner has its own Search API quota).
+  keywords:
+    needs: kw-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        country: ${{ fromJson(needs.kw-list.outputs.countries) }}
+    env:
+      COUNTRIES: ${{ matrix.country }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node src/collect.ts # charting apps: brands to skip, generic candidates
+        continue-on-error: true
+      - run: node src/keywords.ts
+        continue-on-error: true # partial ranks are still worth uploading
+      - name: Upload
+        run: |
+          day=$(date -u +%F)
+          files=$(node src/export.ts keywords "$day")
           ./.github/upload.sh "$day" $files
 
   catalog:
