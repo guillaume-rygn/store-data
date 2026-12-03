@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openDb, today } from "./db.ts";
+import { createKeywordSchema } from "./kw-schema.ts";
 import { writeCsvGz } from "./csv.ts";
 
 export const STAT_COLUMNS = [
@@ -31,6 +32,7 @@ const [kind, ...args] = process.argv.slice(2);
 const dir = process.env.EXPORT_DIR ?? "data/exports";
 mkdirSync(dir, { recursive: true });
 const db = openDb();
+createKeywordSchema(db);
 const written: string[] = [];
 
 async function dump(name: string, columns: string[], sql: string, ...params: (string | number)[]) {
@@ -62,6 +64,15 @@ if (kind === "charts") {
 } else if (kind === "catalog") {
   await dump(`catalog-${today()}.csv.gz`, ["app_id", "slug", "storefronts", "is_new", "first_seen"],
     "SELECT app_id, slug, storefronts, is_new, first_seen FROM catalog ORDER BY app_id");
+} else if (kind === "keywords") {
+  const day = args[0] ?? today();
+  for (const [prefix, table, columns] of [
+    ["kwranks", "keyword_ranks", ["day", "country", "term", "rank", "app_id", "rating_count"]],
+    ["kwhints", "keyword_hints", ["day", "country", "term", "min_prefix", "position", "score"]],
+  ] as [string, string, string[]][]) {
+    const ccs = (db.prepare(`SELECT DISTINCT country FROM ${table} WHERE day = ? ORDER BY country`).all(day) as any[]).map((r) => r.country).join("+");
+    if (ccs) await dump(`${prefix}-${ccs}-${day}.csv.gz`, columns, `SELECT ${columns.join(", ")} FROM ${table} WHERE day = ?`, day);
+  }
 } else if (kind === "enrich") {
   const day = args[0] ?? today();
   const parts: [string, string, string[]][] = [
@@ -74,7 +85,7 @@ if (kind === "charts") {
     if (ccs) await dump(`${prefix}-${ccs}-${day}.csv.gz`, columns, `SELECT ${columns.join(", ")} FROM ${from}`, day);
   }
 } else {
-  console.error("usage: export.ts charts [DAY] | sweep CC [DAY] | catalog | enrich [DAY]");
+  console.error("usage: export.ts charts [DAY] | sweep CC [DAY] | catalog | enrich [DAY] | keywords [DAY]");
   process.exit(2);
 }
 db.close();
