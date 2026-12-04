@@ -14,7 +14,7 @@ import { writeCsvGz } from "./csv.ts";
 
 export const STAT_COLUMNS = [
   "day", "country", "app_id", "bundle_id", "name", "developer", "primary_genre", "genre_name",
-  "release_date", "rating_count", "rating_avg", "price", "version", "version_date", "size_bytes",
+  "release_date", "rating_count", "rating_avg", "price", "version", "version_date", "size_bytes", "icon",
 ];
 export const PAGE_COLUMNS = [
   "day", "country", "app_id", "found", "subtitle", "iap", "iap_min", "iap_max", "ratings_hist", "similar",
@@ -25,7 +25,7 @@ export const REVIEW_COLUMNS = [
 ];
 const STATS_SQL = `
   SELECT s.day, s.country, s.app_id, a.bundle_id, a.name, a.developer, a.primary_genre, a.genre_name,
-         a.release_date, s.rating_count, s.rating_avg, s.price, s.version, s.version_date, s.size_bytes
+         a.release_date, s.rating_count, s.rating_avg, s.price, s.version, s.version_date, s.size_bytes, a.icon
   FROM app_stats s LEFT JOIN apps a USING (app_id)`;
 
 const [kind, ...args] = process.argv.slice(2);
