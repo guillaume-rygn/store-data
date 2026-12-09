@@ -6,10 +6,10 @@
 //
 //   COUNTRIES=us,fr node src/keywords.ts
 //   KEYWORDS="habit tracker" COUNTRIES=us node src/keywords.ts
-import { readFileSync } from "node:fs";
 import { openDb, today } from "./db.ts";
 import { createKeywordSchema } from "./kw-schema.ts";
-import { fetchText, runPool } from "./pool.ts";
+import { runPool } from "./pool.ts";
+import { fold, hints, hintScore, STOREFRONTS } from "./hints.ts";
 import { candidates } from "./kw-candidates.ts";
 import { rankTerm } from "./search-rank.ts";
 
@@ -26,14 +26,6 @@ const db = openDb();
 createKeywordSchema(db);
 let failures = 0;
 
-// Storefront ids with their language (autocomplete follows the storefront language).
-const STOREFRONTS: Record<string, string> = Object.fromEntries(Object.entries({
-  us: "143441-1", cn: "143465-19", jp: "143462-9", gb: "143444-2", kr: "143466-13", de: "143443-4", fr: "143442-3",
-  ca: "143455-6", au: "143460-27", br: "143503-15", it: "143450-7", es: "143454-8", mx: "143468-28", nl: "143452-10",
-  tw: "143470-18", in: "143467-2", ru: "143469-16", tr: "143480-25", se: "143456-17", ch: "143459-57", sa: "143479-2",
-  ae: "143481-2", hk: "143463-45", id: "143476-2", pl: "143478-2",
-}).map(([c, id]) => [c, `${id},29`]));
-
 // First characters of the charting apps' names in other scripts (kana, hangul, Cyrillic, Arabic, Chinese…),
 // with their frequency relative to the commonest one: prefixes to probe besides a–z.
 function otherScripts(country: string): Map<string, number> {
@@ -46,29 +38,7 @@ function otherScripts(country: string): Map<string, number> {
   return new Map(top.map(([w, c]) => [w, c / top[0][1]]));
 }
 
-async function hints(country: string, term: string): Promise<string[]> {
-  const { status, text } = await fetchText(
-    `https://search.itunes.apple.com/WebObjects/MZSearchHints.woa/wa/hints?clientApplication=Software&term=${encodeURIComponent(term)}`,
-    { headers: { "X-Apple-Store-Front": STOREFRONTS[country] } });
-  if (status !== 200) throw new Error(`HTTP ${status}`);
-  return [...text.matchAll(/<key>term<\/key>\s*<string>([^<]*)<\/string>/g)]
-    .map((m) => m[1].replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-      .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-      .replace(/&amp;/g, "&").toLowerCase());
-}
-const fold = (x: string | null) => (x ?? "").normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase();
 const words = (x: string) => x.replace(/[^a-z0-9]+/g, " ").trim();
-// Position among a prefix's suggestions only ranks terms sharing that prefix, and "cz" is
-// typed far less than "ph". Two-letter prefixes are weighted by how often app names start
-// with them, relative to the commonest pair for that letter (bigrams.json, from 1.7M names).
-const BIGRAMS: Record<string, number> = JSON.parse(readFileSync(new URL("./bigrams.json", import.meta.url), "utf8"));
-const hintScore = (prefix: string, pos: number, scripts?: Map<string, number>) => {
-  const base = 100 - 18 * (prefix.length - 1) - 2 * pos;
-  const other = scripts?.get([...prefix][0]);
-  const w = other != null ? other : prefix.length >= 2 ? BIGRAMS[fold(prefix).slice(0, 2)] ?? 1 : 1;
-  return Math.max(1, Math.min(100, Math.round(base * Math.sqrt(w))));
-};
-
 const insHint = db.prepare(`INSERT INTO keyword_hints (day, country, term, min_prefix, position, score)
   VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(day, country, term) DO UPDATE SET
   min_prefix = excluded.min_prefix, position = excluded.position, score = excluded.score
