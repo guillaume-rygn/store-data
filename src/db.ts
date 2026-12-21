@@ -22,7 +22,7 @@ export function openDb(): DatabaseSync {
       rank     INTEGER NOT NULL,
       app_id   INTEGER NOT NULL,
       PRIMARY KEY (day, country, chart, genre, rank)
-    );
+    ) WITHOUT ROWID; -- rows stored in key order: no second copy of the key (app-charts src/compact.ts converts older files)
     CREATE INDEX IF NOT EXISTS idx_snap_app ON chart_snapshots(app_id, country, chart, day);
 
     CREATE TABLE IF NOT EXISTS apps (
@@ -50,7 +50,7 @@ export function openDb(): DatabaseSync {
       version_date    TEXT,
       size_bytes      INTEGER,
       PRIMARY KEY (day, country, app_id)
-    );
+    ) WITHOUT ROWID; -- rows stored in key order: no second copy of the key (app-charts src/compact.ts converts older files)
     CREATE INDEX IF NOT EXISTS idx_stats_app ON app_stats(app_id, country, day);
     CREATE INDEX IF NOT EXISTS idx_apps_release ON apps(release_date);
 

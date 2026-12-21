@@ -15,7 +15,7 @@ export function createPlaySchema(db: DatabaseSync) {
       rank       INTEGER NOT NULL,
       package    TEXT NOT NULL,
       PRIMARY KEY (day, country, collection, category, rank)
-    );
+    ) WITHOUT ROWID; -- rows stored in key order: no second copy of the key (app-charts src/compact.ts converts older files)
     CREATE INDEX IF NOT EXISTS idx_play_snap_pkg ON play_chart_snapshots(package, country, collection, day);
 
     -- Latest known metadata (English, hl=en).
@@ -57,7 +57,7 @@ export function createPlaySchema(db: DatabaseSync) {
       updated        TEXT,
       source         TEXT NOT NULL,
       PRIMARY KEY (day, country, package)
-    );
+    ) WITHOUT ROWID; -- rows stored in key order: no second copy of the key (app-charts src/compact.ts converts older files)
 
     -- Every package id ever seen (charts, sitemaps, similar/developer links): the long-tail queue.
     -- The implicit rowid is the sweep shard key and cursor.
